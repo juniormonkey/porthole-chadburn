@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+# Real configs contain MQTT credentials; copy config.example.json -> config.json
+porthole/config.json
+chadburn/config.json

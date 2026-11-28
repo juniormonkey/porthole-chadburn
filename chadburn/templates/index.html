@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chadburn Input Lever &amp; MQTT Bridge</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="top-bar">
+    <div class="brand">
+      <h1>🧭 Chadburn Input Lever &amp; MQTT Bridge</h1>
+      <p class="subtitle">Grove Optical Rotary Encoder (BCM 12/13) &rarr; MQTT <code>chadburn/porthole/set</code> &amp; <code>chadburn/lever/state</code></p>
+    </div>
+    <div class="top-actions">
+      <span id="hw-badge" class="badge badge-info" aria-live="polite">Encoder: ...</span>
+      <span id="mqtt-badge" class="badge badge-info" aria-live="polite">MQTT: ...</span>
+      <span id="cal-badge" class="badge badge-busy" aria-live="polite">UNCALIBRATED</span>
+      <button type="button" id="btn-reset-cal" class="btn btn-accent">🔄 Reset / Re-Calibrate</button>
+    </div>
+  </header>
+
+  <main class="dashboard-grid">
+    <!-- Left Column: Live Lever Gauge, Calibration Guide, & Zone Indicators -->
+    <section class="card" aria-labelledby="heading-lever">
+      <div class="card-header">
+        <h2 id="heading-lever">1. Live Input Lever &amp; Calibration Status</h2>
+      </div>
+
+      <div id="calibration-banner" class="cal-banner cal-pending" role="status" aria-live="polite">
+        <strong id="cal-banner-title">Step 1 of 2: Sweep Lever to Both Physical Ends</strong>
+        <p id="cal-banner-desc">Move the Chadburn handle all the way to both ends to establish the full encoder span, then rest it in the middle (Stand By).</p>
+        <div class="span-progress-wrap">
+          <div id="span-progress-bar" class="span-progress-bar" style="width: 0%"></div>
+        </div>
+        <span id="span-progress-text" class="span-caption">Observed Span: 0 / 38 counts</span>
+      </div>
+
+      <div class="dial-visualizer">
+        <svg id="lever-svg" viewBox="0 0 320 220" role="img" aria-label="Chadburn Input Lever Position">
+          <circle cx="160" cy="160" r="135" fill="#101824" stroke="#d4a84f" stroke-width="6" />
+          <!-- Middle calibration target band -->
+          <path id="mid-target-arc" d="M 142 32 A 128 128 0 0 1 178 32" fill="none" stroke="#065f46" stroke-width="14" stroke-linecap="round" />
+          <g id="lever-zone-ticks"></g>
+          <line id="lever-needle" x1="160" y1="160" x2="160" y2="35" stroke="#38bdf8" stroke-width="6" stroke-linecap="round" />
+          <circle cx="160" cy="160" r="12" fill="#d4a84f" stroke="#0f172a" stroke-width="3" />
+        </svg>
+
+        <div class="telemetry-strip">
+          <div class="stat">
+            <span class="stat-label">Position (Counts)</span>
+            <strong id="val-pos" class="stat-value">0</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Min / Mid / Max</span>
+            <strong id="val-bounds" class="stat-value">0 / 0 / 0</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Normalized</span>
+            <strong id="val-norm" class="stat-value">50.0%</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Lever Zone</span>
+            <strong id="val-zone" class="stat-value">&mdash;</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Last Sent to Porthole</span>
+            <strong id="val-sent-zone" class="stat-value">&mdash;</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Porthole Pointer</span>
+            <strong id="val-porthole-remote" class="stat-value">&mdash;</strong>
+          </div>
+        </div>
+      </div>
+
+      <h3>Telegraph Zones (Click Any Zone to Test MQTT Link Immediately)</h3>
+      <div id="zone-pills" class="zone-buttons-grid"></div>
+    </section>
+
+    <!-- Right Column: Manual Calibration Overrides, Tuning, & Persistent Config -->
+    <div class="controls-column">
+      <section class="card" aria-labelledby="heading-manual-cal">
+        <h2 id="heading-manual-cal">2. Manual Calibration Override &amp; Direction</h2>
+        <p class="hint-para">Use these buttons if you want to capture end/center positions manually without doing the automatic sweep:</p>
+        <div class="button-row">
+          <button type="button" id="btn-set-min" class="btn btn-secondary">Set Current as End 1 (Min)</button>
+          <button type="button" id="btn-set-center" class="btn btn-secondary">Set Current as Middle (Stand By)</button>
+          <button type="button" id="btn-set-max" class="btn btn-secondary">Set Current as End 2 (Max)</button>
+          <button type="button" id="btn-lock-cal" class="btn btn-primary">🔒 Lock Calibration Now</button>
+        </div>
+
+        <form id="form-tuning" action="/api/config" method="POST">
+          <fieldset class="radio-fieldset">
+            <legend>Optical Encoder Resolution Mode</legend>
+            <div class="radio-group">
+              <label for="enc-4x" class="radio-label">
+                <input type="radio" id="enc-4x" name="encoder_mode" value="quad_4x" checked>
+                4x Full Quadrature (~56 counts / sweep)
+              </label>
+              <label for="enc-1x" class="radio-label">
+                <input type="radio" id="enc-1x" name="encoder_mode" value="quad_1x">
+                1x Legacy Slot Count (~14 counts / sweep)
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="form-grid-2">
+            <div class="field">
+              <label for="cfg-min-span">Min Calibration Span (counts)</label>
+              <input type="number" id="cfg-min-span" name="min_calibration_span" min="2" max="5000" required>
+            </div>
+            <div class="field">
+              <label for="cfg-cal-settle">Midpoint Lock Pause (ms)</label>
+              <input type="number" id="cfg-cal-settle" name="calibration_settle_ms" min="50" max="5000" required>
+            </div>
+            <div class="field">
+              <label for="cfg-mid-tol">Middle Tolerance (&plusmn; fraction of span)</label>
+              <input type="number" id="cfg-mid-tol" name="middle_tolerance_fraction" step="0.01" min="0.02" max="0.35" required>
+            </div>
+            <div class="field">
+              <label for="cfg-cmd-settle">Command Settle Delay (ms)</label>
+              <input type="number" id="cfg-cmd-settle" name="command_settle_ms" min="100" max="5000" required>
+            </div>
+            <div class="field">
+              <label for="cfg-end-tol">End-Stop Zone Width (fraction)</label>
+              <input type="number" id="cfg-end-tol" name="end_threshold_fraction" step="0.01" min="0.01" max="0.25" required>
+            </div>
+          </div>
+
+          <div class="switch-group">
+            <label for="cfg-two-end">
+              Require Two-End Sweep Before Every Command (Authentic Chadburn Ring)
+              <input type="checkbox" id="cfg-two-end" name="require_two_end_sweep" switch checked>
+            </label>
+            <label for="cfg-recal-each">
+              Auto-Recalibrate Lever Bounds on Every Two-End Sweep (Zeroes Encoder Slip)
+              <input type="checkbox" id="cfg-recal-each" name="recalibrate_on_each_sweep" switch checked>
+            </label>
+            <label for="cfg-invert">
+              Invert Lever Direction (Swap Bring Rum &harr; Take Trash)
+              <input type="checkbox" id="cfg-invert" name="invert_direction" switch>
+            </label>
+            <label for="cfg-3pt">
+              Use 3-Point Piecewise Center Mapping (Exact Stand By Midpoint)
+              <input type="checkbox" id="cfg-3pt" name="use_3point_center" switch checked>
+            </label>
+            <label for="cfg-pub-on-cal">
+              Ring &amp; Sync Porthole to Stand By When Calibration Locks
+              <input type="checkbox" id="cfg-pub-on-cal" name="publish_on_calibration_complete" switch checked>
+            </label>
+          </div>
+
+          <button type="submit" class="btn btn-primary">Save Calibration &amp; Lever Settings</button>
+        </form>
+      </section>
+
+      <section class="card" aria-labelledby="heading-mqtt-cfg">
+        <div class="card-header">
+          <h2 id="heading-mqtt-cfg">3. MQTT Telemetry &amp; Persistent <code>config.json</code></h2>
+          <button type="button" id="btn-copy-cfg" class="btn btn-secondary">📋 Copy JSON</button>
+        </div>
+        <div class="telemetry-strip" style="margin-block-end: 0.75rem;">
+          <div class="stat">
+            <span class="stat-label">Broker</span>
+            <strong id="val-mqtt-broker" class="stat-value">connecting...</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Porthole Target Topic</span>
+            <strong id="val-porthole-topic" class="stat-value">chadburn/porthole/set</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Published Count</span>
+            <strong id="val-pub-count" class="stat-value">0</strong>
+          </div>
+        </div>
+        <label for="cfg-json-preview" class="visually-hidden">Persistent Chadburn config JSON</label>
+        <textarea id="cfg-json-preview" rows="8" readonly spellcheck="false"></textarea>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

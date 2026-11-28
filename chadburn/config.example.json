@@ -1,0 +1,72 @@
+{
+  "pin_a": 12,
+  "pin_b": 13,
+  "encoder_mode": "quad_4x",
+  "invert_direction": false,
+  "min_calibration_span": 34,
+  "middle_tolerance_fraction": 0.12,
+  "calibration_settle_ms": 600,
+  "use_3point_center": true,
+  "center_ratio": 0.5,
+  "publish_on_calibration_complete": true,
+  "require_two_end_sweep": true,
+  "recalibrate_on_each_sweep": true,
+  "end_threshold_fraction": 0.08,
+  "command_settle_ms": 700,
+  "gesture_timeout_ms": 6000,
+  "lever_settle_ms": 350,
+  "zone_hysteresis_fraction": 0.15,
+  "zones": [
+    {
+      "id": "full_astern",
+      "name": "Bring Rum"
+    },
+    {
+      "id": "half_astern",
+      "name": "Bring Garnish"
+    },
+    {
+      "id": "slow_astern",
+      "name": "Bring Ice"
+    },
+    {
+      "id": "dead_slow_astern",
+      "name": "Bring Glasses"
+    },
+    {
+      "id": "stop",
+      "name": "Bring Guests"
+    },
+    {
+      "id": "stand_by",
+      "name": "Stand By"
+    },
+    {
+      "id": "dead_slow_ahead",
+      "name": "Take Guests"
+    },
+    {
+      "id": "slow_ahead",
+      "name": "Take Dishes"
+    },
+    {
+      "id": "half_ahead",
+      "name": "Take Ice"
+    },
+    {
+      "id": "full_ahead",
+      "name": "Take Empties"
+    },
+    {
+      "id": "take_trash_10",
+      "name": "Take Trash"
+    }
+  ],
+  "mqtt_enabled": true,
+  "mqtt_host": "YOUR_BROKER_IP",
+  "mqtt_port": 1883,
+  "mqtt_username": "YOUR_MQTT_USER",
+  "mqtt_password": "YOUR_MQTT_PASSWORD",
+  "porthole_set_topic": "chadburn/porthole/set",
+  "lever_topic_prefix": "chadburn/lever"
+}

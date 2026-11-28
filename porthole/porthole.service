@@ -1,0 +1,19 @@
+[Unit]
+Description=Porthole Chadburn Telegraph & Bell (Web UI + MQTT Service)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/porthole
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/pi/env/bin/python /home/pi/porthole/app.py --host 0.0.0.0 --port 8080 --config /home/pi/porthole/config.json
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

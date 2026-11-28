@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Porthole Stepper &amp; Bell Debugger</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="top-bar">
+    <div class="brand">
+      <h1>⚓ Porthole Chadburn Telegraph &amp; Bell Debugger</h1>
+      <p class="subtitle">Adafruit Motor Bonnet (#4280 @ 0x60) &bull; Stepper1 (M1/M2: X27.168) &bull; Motor4 (M4: Bell Solenoid)</p>
+    </div>
+    <div class="top-actions">
+      <span id="hw-mode-badge" class="badge badge-info" aria-live="polite">Initializing...</span>
+      <span id="mqtt-badge" class="badge badge-info" aria-live="polite">MQTT: ...</span>
+      <span id="state-badge" class="badge badge-idle" aria-live="polite">IDLE</span>
+      <button type="button" id="btn-estop" class="btn btn-estop">🛑 EMERGENCY STOP / RELEASE ALL</button>
+    </div>
+  </header>
+
+  <main class="dashboard-grid">
+    <!-- Left Column: Live Telegraph Dial, Telemetry, and Named Telegraph Zones -->
+    <section class="card card-telegraph" aria-labelledby="heading-telegraph">
+      <div class="card-header">
+        <h2 id="heading-telegraph">1. Telegraph Dial &amp; Named Zones</h2>
+        <button type="button" id="btn-release-coils" class="btn btn-secondary">Release Coils Now</button>
+      </div>
+
+      <div class="dial-visualizer">
+        <svg id="telegraph-svg" viewBox="0 0 320 220" role="img" aria-label="Chadburn Telegraph Dial">
+          <!-- Outer brass ring -->
+          <circle cx="160" cy="160" r="135" fill="#101824" stroke="#d4a84f" stroke-width="6" />
+          <!-- Dial arc background -->
+          <path id="dial-range-arc" d="" fill="none" stroke="#1e3a5f" stroke-width="18" stroke-linecap="round" />
+          <g id="dial-zone-ticks"></g>
+          <!-- Target pointer (ghost) -->
+          <line id="target-needle" x1="160" y1="160" x2="160" y2="42" stroke="#60a5fa" stroke-width="3" stroke-dasharray="4 4" opacity="0.7" />
+          <!-- Current pointer -->
+          <line id="current-needle" x1="160" y1="160" x2="160" y2="35" stroke="#f59e0b" stroke-width="5" stroke-linecap="round" />
+          <circle cx="160" cy="160" r="11" fill="#d4a84f" stroke="#0f172a" stroke-width="3" />
+        </svg>
+
+        <div class="telemetry-strip" aria-live="polite">
+          <div class="stat">
+            <span class="stat-label">Current Step</span>
+            <strong id="val-current-step" class="stat-value">0</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Target Step</span>
+            <strong id="val-target-step" class="stat-value">0</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Est. Angle</span>
+            <strong id="val-current-angle" class="stat-value">0.0&deg;</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Active Zone</span>
+            <strong id="val-active-zone" class="stat-value">&mdash;</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Coils</span>
+            <strong id="val-coils" class="stat-value">Released</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Bell Strikes</span>
+            <strong id="val-bell-count" class="stat-value">0</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Choreography Mode Controls -->
+      <div class="choreography-bar">
+        <fieldset class="radio-fieldset">
+          <legend>Zone Move Mode</legend>
+          <div class="radio-group">
+            <label for="move-mode-direct" class="radio-label">
+              <input type="radio" id="move-mode-direct" name="move_mode" value="direct" checked>
+              Direct Move
+            </label>
+            <label for="move-mode-home-first" class="radio-label">
+              <input type="radio" id="move-mode-home-first" name="move_mode" value="home_first">
+              Home-First Move (Safe 0 Sweep)
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="switch-row">
+          <label for="toggle-bell-muted">
+            Mute Bell on Zone Change
+            <input type="checkbox" id="toggle-bell-muted" name="bell_muted" switch>
+          </label>
+        </div>
+      </div>
+
+      <!-- One-click Named Telegraph Zone Buttons -->
+      <div class="zones-command-section">
+        <h3>Command Telegraph Zone (Rings Bell &rarr; Moves Pointer)</h3>
+        <div id="zone-buttons-container" class="zone-buttons-grid"></div>
+      </div>
+
+      <!-- Zone Editor -->
+      <details class="zone-editor-details">
+        <summary>Configure, Reorder &amp; Add Telegraph Zones</summary>
+        <div id="zone-editor-list" class="zone-editor-list"></div>
+        <form id="form-add-zone" action="/api/zones" method="POST" class="add-zone-form">
+          <div class="field">
+            <label for="new-zone-name">New Zone Name</label>
+            <input type="text" id="new-zone-name" name="new_zone_name" required maxlength="40">
+          </div>
+          <div class="field">
+            <label for="new-zone-step">Step Position</label>
+            <input type="number" id="new-zone-step" name="new_zone_step" value="300" required>
+          </div>
+          <button type="submit" class="btn btn-primary">Add Zone</button>
+          <button type="button" id="btn-set-new-zone-current" class="btn btn-secondary">Use Current Step</button>
+        </form>
+      </details>
+    </section>
+
+    <!-- Right Column: Homing/Calibration, Stepper Tuning, Bell Solenoid Tuning, Config Export -->
+    <div class="controls-column">
+      <!-- 2. Coordinate System, Homing & Calibration -->
+      <section class="card" aria-labelledby="heading-calibration">
+        <h2 id="heading-calibration">2. Coordinate System, Homing &amp; Calibration</h2>
+
+        <div class="button-row">
+          <button type="button" id="btn-home-sweep" class="btn btn-primary">⏮ Home Against Stop (0)</button>
+          <button type="button" id="btn-set-zero" class="btn btn-secondary">📌 Set Current as Physical 0</button>
+          <button type="button" id="btn-goto-dial-min" class="btn btn-secondary">Go to Dial Min</button>
+          <button type="button" id="btn-goto-dial-max" class="btn btn-secondary">Go to Dial Max</button>
+        </div>
+
+        <fieldset class="jog-fieldset">
+          <legend>Manual Jog Controls (CCW &minus; / CW +)</legend>
+          <div class="jog-grid">
+            <button type="button" class="btn btn-jog" data-jog="-100">&minus;100</button>
+            <button type="button" class="btn btn-jog" data-jog="-50">&minus;50</button>
+            <button type="button" class="btn btn-jog" data-jog="-10">&minus;10</button>
+            <button type="button" class="btn btn-jog" data-jog="-5">&minus;5</button>
+            <button type="button" class="btn btn-jog" data-jog="-1">&minus;1</button>
+            <button type="button" class="btn btn-jog" data-jog="1">+1</button>
+            <button type="button" class="btn btn-jog" data-jog="5">+5</button>
+            <button type="button" class="btn btn-jog" data-jog="10">+10</button>
+            <button type="button" class="btn btn-jog" data-jog="50">+50</button>
+            <button type="button" class="btn btn-jog" data-jog="100">+100</button>
+          </div>
+          <div class="custom-jog-row">
+            <div class="field">
+              <label for="custom-jog-steps">Custom N Steps</label>
+              <input type="number" id="custom-jog-steps" name="custom_jog_steps" value="25" min="1" max="5000">
+            </div>
+            <button type="button" id="btn-jog-ccw" class="btn btn-secondary">Jog &minus;N</button>
+            <button type="button" id="btn-jog-cw" class="btn btn-secondary">Jog +N</button>
+          </div>
+        </fieldset>
+
+        <form id="form-calibration" action="/api/config" method="POST" class="settings-form">
+          <div class="form-grid-2">
+            <div class="field">
+              <label for="cfg-dial-min">Dial Offset (<code>dial_min</code>)</label>
+              <input type="number" id="cfg-dial-min" name="dial_min" min="0" max="5000" required>
+            </div>
+            <div class="field">
+              <label for="cfg-dial-max">Dial Max (<code>dial_max</code>)</label>
+              <input type="number" id="cfg-dial-max" name="dial_max" min="1" max="5000" required>
+            </div>
+            <div class="field">
+              <label for="cfg-full-sweep">Full ~315&deg; Sweep Steps</label>
+              <input type="number" id="cfg-full-sweep" name="full_sweep_steps" min="1" max="5000" required>
+            </div>
+            <div class="field">
+              <label for="cfg-homing-steps">Homing Sweep Steps (<code>N</code>)</label>
+              <input type="number" id="cfg-homing-steps" name="homing_steps" min="1" max="5000" required>
+            </div>
+          </div>
+
+          <div class="switch-group">
+            <label for="cfg-invert-direction">
+              Invert Direction (CW &harr; CCW)
+              <input type="checkbox" id="cfg-invert-direction" name="invert_direction" switch>
+            </label>
+            <label for="cfg-auto-dial-min">
+              Step to <code>dial_min</code> Automatically After Homing
+              <input type="checkbox" id="cfg-auto-dial-min" name="auto_move_to_dial_min" switch>
+            </label>
+          </div>
+          <button type="submit" class="btn btn-primary">Save Calibration Settings</button>
+        </form>
+
+        <!-- Back-and-forth / Stress Test Runner -->
+        <div class="stress-box">
+          <h3>Back-and-Forth Drift / Stress Test Runner</h3>
+          <div class="form-grid-3">
+            <div class="field">
+              <label for="stress-step-a">Step A</label>
+              <input type="number" id="stress-step-a" name="stress_step_a" value="30">
+            </div>
+            <div class="field">
+              <label for="stress-step-b">Step B</label>
+              <input type="number" id="stress-step-b" name="stress_step_b" value="570">
+            </div>
+            <div class="field">
+              <label for="stress-cycles">Cycles</label>
+              <input type="number" id="stress-cycles" name="stress_cycles" value="3" min="1" max="100">
+            </div>
+          </div>
+          <button type="button" id="btn-run-stress" class="btn btn-secondary">🔄 Run Back-and-Forth Stress Test</button>
+        </div>
+      </section>
+
+      <!-- 3. Stepper Motor Controls & Tuning -->
+      <section class="card" aria-labelledby="heading-stepper">
+        <h2 id="heading-stepper">3. Stepper Motor Controls &amp; Tuning</h2>
+        <form id="form-stepper" action="/api/config" method="POST" class="settings-form">
+          <fieldset class="radio-fieldset">
+            <legend>Stepping Mode (5 Modes)</legend>
+            <div class="radio-group">
+              <label for="mode-single" class="radio-label">
+                <input type="radio" id="mode-single" name="step_mode" value="SINGLE" checked>
+                SINGLE
+              </label>
+              <label for="mode-double" class="radio-label">
+                <input type="radio" id="mode-double" name="step_mode" value="DOUBLE">
+                DOUBLE
+              </label>
+              <label for="mode-interleave" class="radio-label">
+                <input type="radio" id="mode-interleave" name="step_mode" value="INTERLEAVE">
+                INTERLEAVE
+              </label>
+              <label for="mode-microstep" class="radio-label">
+                <input type="radio" id="mode-microstep" name="step_mode" value="MICROSTEP">
+                MICROSTEP
+              </label>
+              <label for="mode-x27" class="radio-label">
+                <input type="radio" id="mode-x27" name="step_mode" value="X27_NATIVE">
+                X27_NATIVE (6-Step)
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="form-grid-3">
+            <div class="field">
+              <label for="cfg-step-delay">Target Delay (ms/step)</label>
+              <input type="number" id="cfg-step-delay" name="step_delay_ms" step="0.1" min="0" max="500" required>
+            </div>
+            <div class="field">
+              <label for="cfg-start-delay">Ramp Start Delay (ms)</label>
+              <input type="number" id="cfg-start-delay" name="start_delay_ms" step="0.1" min="0" max="500" required>
+            </div>
+            <div class="field">
+              <label for="cfg-ramp-steps">Ramp Step Count</label>
+              <input type="number" id="cfg-ramp-steps" name="ramp_steps" min="0" max="1000" required>
+            </div>
+          </div>
+
+          <div class="switch-group">
+            <label for="cfg-ramp-enabled">
+              Enable Acceleration / Deceleration Ramp
+              <input type="checkbox" id="cfg-ramp-enabled" name="ramp_enabled" switch checked>
+            </label>
+            <label for="cfg-auto-release">
+              Auto-Release Coils After Move (Uncheck to Hold Coils Energized)
+              <input type="checkbox" id="cfg-auto-release" name="auto_release" switch checked>
+            </label>
+          </div>
+
+          <button type="submit" class="btn btn-primary">Save Stepper Tuning</button>
+        </form>
+      </section>
+
+      <!-- 4. Solenoid (Bell) Controls & Safety -->
+      <section class="card" aria-labelledby="heading-bell">
+        <div class="card-header">
+          <h2 id="heading-bell">4. Solenoid (Bell) Controls &amp; Safety</h2>
+          <button type="button" id="btn-ring-bell" class="btn btn-accent">🔔 Ring Bell Now</button>
+        </div>
+
+        <form id="form-bell" action="/api/config" method="POST" class="settings-form">
+          <div class="form-grid-3">
+            <div class="field">
+              <label for="cfg-bell-pulse" id="lbl-bell-pulse">Pulse Duration (ms, max 500)</label>
+              <input type="number" id="cfg-bell-pulse" name="bell_pulse_ms" min="5" max="500" aria-describedby="bell-safety-hint" required>
+              <span id="bell-safety-hint" class="field-hint">Hard ceiling: 500 ms to protect 4.5 &Omega; coil.</span>
+            </div>
+            <div class="field">
+              <label for="cfg-bell-cooldown">Mandatory Cooldown (ms)</label>
+              <input type="number" id="cfg-bell-cooldown" name="bell_cooldown_ms" min="100" max="5000" required>
+            </div>
+            <div class="field">
+              <label for="cfg-bell-throttle">Strike Force / Throttle (0.0&ndash;1.0)</label>
+              <input type="number" id="cfg-bell-throttle" name="bell_throttle" step="0.05" min="0.0" max="1.0" required>
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <fieldset class="radio-fieldset">
+              <legend>Coil Polarity</legend>
+              <div class="radio-group">
+                <label for="pol-pos" class="radio-label">
+                  <input type="radio" id="pol-pos" name="bell_polarity" value="+" checked>
+                  + (+throttle)
+                </label>
+                <label for="pol-neg" class="radio-label">
+                  <input type="radio" id="pol-neg" name="bell_polarity" value="-">
+                  &minus; (&minus;throttle)
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="radio-fieldset">
+              <legend>Post-Pulse Idle State</legend>
+              <div class="radio-group">
+                <label for="idle-hiz" class="radio-label">
+                  <input type="radio" id="idle-hiz" name="bell_idle_mode" value="hiz" checked>
+                  Release / Hi-Z (<code>None</code>)
+                </label>
+                <label for="idle-brake" class="radio-label">
+                  <input type="radio" id="idle-brake" name="bell_idle_mode" value="brake">
+                  Brake (<code>0.0</code>)
+                </label>
+              </div>
+            </fieldset>
+          </div>
+
+          <button type="submit" class="btn btn-primary">Save Bell Settings</button>
+        </form>
+      </section>
+
+      <!-- 5. Persistent Config JSON Export / Copy & MQTT Status -->
+      <section class="card" aria-labelledby="heading-export">
+        <div class="card-header">
+          <h2 id="heading-export">5. MQTT Service &amp; Persistent <code>config.json</code></h2>
+          <button type="button" id="btn-copy-config" class="btn btn-secondary">📋 Copy JSON</button>
+        </div>
+        <div class="telemetry-strip" style="margin-block-end: 0.75rem;">
+          <div class="stat">
+            <span class="stat-label">MQTT Broker</span>
+            <strong id="val-mqtt-broker" class="stat-value">connecting...</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Command Topic</span>
+            <strong id="val-mqtt-topic" class="stat-value">chadburn/porthole/set</strong>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Last MQTT Msg</span>
+            <strong id="val-mqtt-last" class="stat-value">&mdash;</strong>
+          </div>
+        </div>
+        <label for="config-json-preview" class="visually-hidden">Persistent configuration JSON</label>
+        <textarea id="config-json-preview" rows="8" readonly spellcheck="false"></textarea>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast-status" class="toast" role="status" aria-live="polite" hidden></div>
+  <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

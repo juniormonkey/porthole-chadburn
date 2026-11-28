@@ -1,0 +1,85 @@
+{
+  "dial_min": 30,
+  "dial_max": 550,
+  "full_sweep_steps": 600,
+  "homing_steps": 630,
+  "auto_move_to_dial_min": false,
+  "invert_direction": true,
+  "auto_home_on_startup": true,
+  "step_mode": "DOUBLE",
+  "step_delay_ms": 4.0,
+  "ramp_enabled": true,
+  "start_delay_ms": 14.0,
+  "ramp_steps": 25,
+  "auto_release": false,
+  "bell_pulse_ms": 8,
+  "bell_cooldown_ms": 250,
+  "bell_throttle": 1.0,
+  "bell_polarity": "+",
+  "bell_idle_mode": "hiz",
+  "bell_muted": false,
+  "move_mode": "direct",
+  "zones": [
+    {
+      "id": "full_astern",
+      "name": "Bring Rum",
+      "step": 40
+    },
+    {
+      "id": "half_astern",
+      "name": "Bring Garnish",
+      "step": 90
+    },
+    {
+      "id": "slow_astern",
+      "name": "Bring Ice",
+      "step": 140
+    },
+    {
+      "id": "dead_slow_astern",
+      "name": "Bring Glasses",
+      "step": 190
+    },
+    {
+      "id": "stop",
+      "name": "Bring Guests",
+      "step": 240
+    },
+    {
+      "id": "stand_by",
+      "name": "Stand By",
+      "step": 290
+    },
+    {
+      "id": "dead_slow_ahead",
+      "name": "Take Guests",
+      "step": 340
+    },
+    {
+      "id": "slow_ahead",
+      "name": "Take Dishes",
+      "step": 390
+    },
+    {
+      "id": "half_ahead",
+      "name": "Take Ice",
+      "step": 440
+    },
+    {
+      "id": "full_ahead",
+      "name": "Take Empties",
+      "step": 490
+    },
+    {
+      "id": "take_trash_10",
+      "name": "Take Trash",
+      "step": 540
+    }
+  ],
+  "mqtt_enabled": true,
+  "mqtt_host": "YOUR_BROKER_IP",
+  "mqtt_port": 1883,
+  "mqtt_username": "YOUR_MQTT_USER",
+  "mqtt_password": "YOUR_MQTT_PASSWORD",
+  "mqtt_topic_prefix": "chadburn/porthole"
+}
